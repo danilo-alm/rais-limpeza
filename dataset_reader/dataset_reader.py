@@ -34,11 +34,11 @@ class DatasetReader:
         ({'TP VINCULO', 'Tipo Vínculo'}, 'Tipovinculo', np.int8),
 
         # dtype ignored for these. see _populate_transformations
-        ({'REM DEZ (R$)', 'Vl Remun Dezembro Nom'}, 'RemuneracaoDezembroR$', np.float128),
+        ({'REM DEZ (R$)', 'Vl Remun Dezembro Nom'}, 'RemuneracaoDezembroR$', np.float64),
         ({'REM DEZEMBRO', 'REM DEZ', 'Vl Remun Dezembro (SM)'}, 'RemuneracaoDezembro', np.float64),
-        ({'REM MED (R$)', 'Vl Remun Média Nom'}, 'RemuneracaoMediaR$', np.float128),
+        ({'REM MED (R$)', 'Vl Remun Média Nom'}, 'RemuneracaoMediaR$', np.float64),
         ({'REM MEDIA', 'REM MED', 'Vl Remun Média (SM)'}, 'RemuneracaoMedia', np.float64),
-        ({'SAL CONTR', 'Vl Salário Contratual'}, 'SalarioContratual', np.float128),
+        ({'SAL CONTR', 'Vl Salário Contratual'}, 'SalarioContratual', np.float64),
     ]
 
     def __init__(self):

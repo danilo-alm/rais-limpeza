@@ -1,140 +1,193 @@
-import signal
-from pathlib import Path
-import os
-import py7zr
 import logging
+import os
 import re
 import shutil
+import signal
+from pathlib import Path
+from typing import Optional
 
-def main():
-    signal.signal(signal.SIGINT, error_handler)
+import py7zr
 
-    raw_dir = Path(r'D:\rais\dados\brutos')
-    filtered_dir = Path(r'D:\rais\dados\filtrados')
+from dataset_reader import DatasetReader
 
-    parse_directory(raw_dir, filtered_dir)
 
-def parse_directory(raw_dir, filtered_dir):
-    for parent_dir, _, files in os.walk(raw_dir):
-        if should_skip_directory(parent_dir):
-            continue
+class RaisFilterRunner:
+    IGNORED_DIR_TOKENS = ('legado', '2018', '2019', '2020', '2007')
+    SKIPPED_ARCHIVES = {'RJ2008ID.7z'}
 
-        compressed_files = [f for f in files if f.endswith('.7z')]
-        for file in compressed_files:
-            if should_skip_compressed_file(file):
+    def __init__(self, raw_dir: Path, filtered_dir: Path, reader: DatasetReader, chunk_size: int = 500_000):
+        self.raw_dir = Path(raw_dir)
+        self.filtered_dir = Path(filtered_dir)
+        self.reader = reader
+        self.chunk_size = chunk_size
+        self.current_chunks_dir: Optional[Path] = None
+        self.current_extracted_file: Optional[Path] = None
+
+    def run(self):
+        self._register_signal_handler()
+        self._parse_directory()
+
+    def _register_signal_handler(self):
+        signal.signal(signal.SIGINT, self._handle_interrupt)
+
+    def _handle_interrupt(self, signum, frame):
+        logging.info('Interrupt received. Cleaning up partial outputs...')
+        self._cleanup_failure()
+        raise SystemExit(0)
+
+    def _parse_directory(self):
+        for parent_dir, _, files in os.walk(self.raw_dir):
+            if self._should_skip_directory(parent_dir):
                 continue
 
-            filepath = Path(parent_dir) / file
-            handle_compressed_file(filepath, filtered_dir)
+            for filename in files:
+                if not filename.endswith('.7z'):
+                    continue
 
-def error_handler(signum=None, frame=None, should_exit=True):
-    if current_chunks_dir and current_chunks_dir.exists():
-        logging.info(f'\nCleaning up chunks directory: {current_chunks_dir}')
-        shutil.rmtree(current_chunks_dir)
-    if current_extracted_file and os.path.exists(current_extracted_file):
-        logging.info(f'Cleaning up extracted file: {current_extracted_file}')
-        os.remove(current_extracted_file)
-    
-    if should_exit:
-        exit(0)
+                filepath = Path(parent_dir) / filename
+                self._handle_compressed_file(filepath)
 
-def should_skip_directory(directory):
-    ignore = ['legado', '2018', '2019', '2020']
-    return any(i in directory.lower() for i in ignore)
+    def _handle_compressed_file(self, filepath: Path):
+        if filepath.name in self.SKIPPED_ARCHIVES:
+            logging.info(f'Ignoring archive {filepath.name}')
+            return
 
-def handle_compressed_file(filepath: Path, filtered_data_dir):
-    global current_chunks_dir, current_extracted_file, reader
+        if self._should_skip_compressed_file(filepath.name):
+            return
 
-    filename = filepath.name
-    parent_dir = filepath.parent
-    
-    if filename == 'RJ2008ID.7z': # TODO
-        logging.info(f'ignoring {filename}')
-        return
+        inner_files = self._retrieve_inner_files(filepath)
+        for inner_file in inner_files:
+            self._process_inner_file_entry(filepath, inner_file)
 
-    inner_files = retrieve_inner_files(filepath)
+    def _process_inner_file_entry(self, archive_path: Path, inner_file: str):
+        if self._should_skip_file(inner_file):
+            return
 
-    # Inner file: e.g. RJ2008ID.TXT
-    for inner_file in inner_files:
-        if should_skip_file(inner_file):
-            continue
+        year = self._extract_year(inner_file)
+        state = self._extract_state(inner_file)
+        chunks_dir = self._prepare_chunks_dir(year, state)
 
-        year = extract_number_from_filename(inner_file)
-        state = extract_state_from_filename(inner_file)
-        
-        chunks_dir = Path(filtered_data_dir) / year / state
-        chunks_dir.mkdir(parents=True, exist_ok=True)
-
-        if has_been_processed(chunks_dir):
+        if self._has_been_processed(chunks_dir):
             logging.info(f'Skipping {inner_file} - state directory already processed')
-            continue
-        
-        separator()
-          
+            return
+
+        self._separator()
         logging.info(f'Extraindo: {inner_file}...')
+        self._process_inner_file(archive_path, inner_file, chunks_dir, year)
 
+    def _process_inner_file(self, archive_path: Path, inner_file: str, chunks_dir: Path, year: str):
         try:
-            # Extract the file to the original location
-            inner_file_path = extract_inner_file(parent_dir, str(filepath), inner_file)
-            current_extracted_file = inner_file_path
+            extracted_path = self._extract_inner_file(archive_path.parent, archive_path, inner_file)
+            self.current_extracted_file = extracted_path
+            self.current_chunks_dir = chunks_dir
 
-            current_chunks_dir = chunks_dir
-
-            reader.read_and_save_chunks(
-                inner_file_path,
+            self.reader.read_and_save_chunks(
+                str(extracted_path),
                 str(chunks_dir),
-                chunk_size=500000,
-                year=year
+                chunk_size=self.chunk_size,
+                year=year,
             )
 
-            os.remove(inner_file_path)
-            current_extracted_file = None
-            current_chunks_dir = None
+            self._cleanup_success()
+        except Exception as exc:  # pragma: no cover
+            logging.exception(f'Erro ao processar {inner_file}: {exc}')
+            self._cleanup_failure()
 
-        except Exception as e:
-            logging.exception(f'Erro ao processar {inner_file}: {e}')
-            error_handler(should_exit=False)
-            current_extracted_file = None
-            current_chunks_dir = None
-            continue
+    def _cleanup_success(self):
+        self._remove_extracted_file()
+        self.current_chunks_dir = None
 
-def extract_inner_file(root, compressed_file_path, inner_file):
-    with py7zr.SevenZipFile(compressed_file_path, mode='r') as z:
-        z.extract(path=root, targets=[inner_file])
-    return os.path.join(root, inner_file)
+    def _cleanup_failure(self):
+        self._remove_chunk_dir()
+        self._remove_extracted_file()
 
-def extract_number_from_filename(filename):
-    # AL2014ID.txt -> 2014
-    match = re.search(r'(\d+).*?ID', filename)
-    if not match:
-        raise ValueError('Número não encontrado no nome do arquivo')
-    return match.group(1)
+    def _remove_chunk_dir(self):
+        if self.current_chunks_dir and self.current_chunks_dir.exists():
+            logging.info(f'Cleaning up chunks directory: {self.current_chunks_dir}')
+            shutil.rmtree(self.current_chunks_dir)
+        self.current_chunks_dir = None
 
-def extract_state_from_filename(filename):
-    # AL2014ID.txt -> AL
-    match = re.search(r'^([A-Z]{2})\d+ID', filename)
-    if not match:
-        raise ValueError('Estado não encontrado no nome do arquivo')
-    return match.group(1)
+    def _remove_extracted_file(self):
+        if self.current_extracted_file and self.current_extracted_file.exists():
+            logging.info(f'Cleaning up extracted file: {self.current_extracted_file}')
+            self.current_extracted_file.unlink()
+        self.current_extracted_file = None
 
-def has_been_processed(state_dir: Path) -> bool:
-    """Check if a state directory has been processed by looking for chunk files"""
-    if not state_dir.exists():
-        return False
-    
-    # Check if there are any chunk files in the directory
-    chunk_files = list(state_dir.glob('chunk_*.parquet.zstd'))
-    return len(chunk_files) > 0
+    def _prepare_chunks_dir(self, year: str, state: str) -> Path:
+        chunks_dir = self.filtered_dir / year / state
+        chunks_dir.mkdir(parents=True, exist_ok=True)
+        return chunks_dir
 
-def separator():
-    print('-' * 60)
+    @staticmethod
+    def _extract_inner_file(root: Path, compressed_file_path: Path, inner_file: str) -> Path:
+        with py7zr.SevenZipFile(str(compressed_file_path), mode='r') as archive:
+            archive.extract(path=str(root), targets=[inner_file])
+        return root / inner_file
 
-def retrieve_inner_files(compressed_file):
-    with py7zr.SevenZipFile(compressed_file, mode='r') as z:
-        return z.getnames() or []
+    @staticmethod
+    def _extract_year(filename: str) -> str:
+        match = re.search(r'(\d+).*?ID', filename)
+        if not match:
+            raise ValueError('Número não encontrado no nome do arquivo')
+        return match.group(1)
 
-def should_skip_compressed_file(filename):
-    return 'estb' in filename.lower()
+    @staticmethod
+    def _extract_state(filename: str) -> str:
+        match = re.search(r'^([A-Z]{2})\d+ID', filename)
+        if not match:
+            raise ValueError('Estado não encontrado no nome do arquivo')
+        return match.group(1)
 
-def should_skip_file(filename):
-    return filename.startswith('sp08')
+    @staticmethod
+    def _has_been_processed(state_dir: Path) -> bool:
+        if not state_dir.exists():
+            return False
+        return any(state_dir.glob('chunk_*.parquet.zstd'))
+
+    @classmethod
+    def _should_skip_directory(cls, directory: str) -> bool:
+        lower_dir = str(directory).lower()
+        return any(ignore in lower_dir for ignore in cls.IGNORED_DIR_TOKENS)
+
+    @staticmethod
+    def _should_skip_compressed_file(filename: str) -> bool:
+        return 'estb' in filename.lower()
+
+    @staticmethod
+    def _should_skip_file(filename: str) -> bool:
+        return filename.startswith('sp08')
+
+    @staticmethod
+    def _retrieve_inner_files(compressed_file: Path):
+        with py7zr.SevenZipFile(str(compressed_file), mode='r') as archive:
+            return archive.getnames() or []
+
+    @staticmethod
+    def _separator():
+        print('-' * 60)
+
+
+def setup_logging(log_file):
+    file_handler = logging.FileHandler(log_file)
+    file_handler.setLevel(logging.ERROR)
+    file_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
+
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.INFO)
+    console_handler.setFormatter(logging.Formatter('%(message)s'))
+
+    logging.getLogger().setLevel(logging.INFO)
+    logging.getLogger().addHandler(file_handler)
+    logging.getLogger().addHandler(console_handler)
+
+def main():
+    raw_dir = Path(r'D:\rais\dados\brutos')
+    filtered_dir = Path(r'D:\rais\dados\filtrados')
+    reader = DatasetReader()
+
+    setup_logging('filtering.log')
+    RaisFilterRunner(raw_dir, filtered_dir, reader).run()
+
+
+if __name__ == '__main__':
+    main()
