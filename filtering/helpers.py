@@ -32,7 +32,7 @@ def get_compressed_files(files):
 def file_should_be_ignored(filename):
     return 'estb' in filename.lower()
 
-def get_inner_files(compressed_file):
+def retrieve_inner_files(compressed_file):
     with py7zr.SevenZipFile(compressed_file, mode='r') as z:
         return z.getnames() or []
 
@@ -55,9 +55,6 @@ def get_equivalent_parquet_file(file_path):
     # This function is no longer used directly, but keeping it for backward compatibility
     # It now returns the same path as the input
     return file_path
-
-def unwanted_file(file):
-    return file.startswith('sp08')
 
 def extract_inner_file(root, compressed_file_path, inner_file):
     with py7zr.SevenZipFile(compressed_file_path, mode='r') as z:

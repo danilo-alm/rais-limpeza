@@ -39,7 +39,7 @@ def handle_compressed_file(root, compressed_file, filtered_data_dir):
         return
 
     compressed_file_path = Path(root) / compressed_file
-    inner_files = get_inner_files(str(compressed_file_path))
+    inner_files = retrieve_inner_files(str(compressed_file_path))
 
     # Inner file: e.g. RJ2008ID.TXT
     for inner_file in inner_files:

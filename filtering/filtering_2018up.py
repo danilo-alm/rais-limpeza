@@ -6,7 +6,7 @@ import pandas as pd
 import numpy as np
 
 from helpers import (
-    get_compressed_files, get_inner_files, extract_inner_file
+    get_compressed_files, retrieve_inner_files, extract_inner_file
 )
 from dataset_reader import DatasetReader
 from cnae_and_cbo_manager import CnaeAndCboManager
@@ -47,7 +47,7 @@ def main():
                 break
 
             compressed_file_path = root / compressed_file
-            inner_file = get_inner_files(compressed_file_path)[0]
+            inner_file = retrieve_inner_files(compressed_file_path)[0]
             inner_file_path = root / inner_file
 
             if not inner_file_path.exists():
