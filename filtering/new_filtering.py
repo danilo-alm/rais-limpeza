@@ -31,9 +31,9 @@ class RaisFilterRunner:
         signal.signal(signal.SIGINT, self._handle_interrupt)
 
     def _handle_interrupt(self, signum, frame):
-        logging.info('Interrupt received. Cleaning up partial outputs...')
+        logging.info('Interrupt received. Finishing current cleanup...')
         self._cleanup_failure()
-        raise SystemExit(0)
+        exit(1)
 
     def _parse_directory(self):
         for parent_dir, _, files in os.walk(self.raw_dir):
@@ -89,8 +89,8 @@ class RaisFilterRunner:
             )
 
             self._cleanup_success()
-        except Exception as exc:  # pragma: no cover
-            logging.exception(f'Erro ao processar {inner_file}: {exc}')
+        except Exception as e:
+            logging.exception(f'Erro ao processar {inner_file}: {e}')
             self._cleanup_failure()
 
     def _cleanup_success(self):
