@@ -24,7 +24,7 @@ class CnaeAndCboManager:
 
         return dict(df.values)
 
-    _DATASET_PATH = '/mnt/ssd/RAIS'
+    _DATASET_PATH = r'D:\rais'
 
     cnae_subclass_codes_cana = {
         '0113000': 'Cultivo de Cana-De-Açúcar',

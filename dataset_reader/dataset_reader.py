@@ -115,7 +115,7 @@ class DatasetReader:
         has_had_birthday = (relative_to.month > birth.dt.month) | ((relative_to.month == birth.dt.month) & (relative_to.day >= birth.dt.day))
         age = relative_to.year - birth.dt.year - (~has_had_birthday)
 
-        return age.astype(np.int8)
+        return age.fillna(0).astype(np.int8)
 
     def _extract_year_from_filename(self, filename: str) -> int:
         """Extrai o ano do nome do arquivo. Exemplo: 'AL2014ID.csv' -> 2014"""
