@@ -2,9 +2,9 @@ import logging
 import os
 import re
 import shutil
-import signal
 from pathlib import Path
 from typing import Optional
+import time
 
 import py7zr
 
@@ -24,11 +24,7 @@ class RaisFilterRunner:
         self.current_extracted_file: Optional[Path] = None
 
     def run(self):
-        self._register_signal_handler()
         self._parse_directory()
-
-    def _register_signal_handler(self):
-        signal.signal(signal.SIGINT, self._handle_interrupt)
 
     def _handle_interrupt(self, signum, frame):
         logging.info('Interrupt received. Finishing current cleanup...')
@@ -77,8 +73,8 @@ class RaisFilterRunner:
 
     def _process_inner_file(self, archive_path: Path, inner_file: str, chunks_dir: Path, year: str):
         try:
+            self.current_extracted_file = archive_path.parent / inner_file
             extracted_path = self._extract_inner_file(archive_path.parent, archive_path, inner_file)
-            self.current_extracted_file = extracted_path
             self.current_chunks_dir = chunks_dir
 
             self.reader.read_and_save_chunks(
@@ -89,6 +85,10 @@ class RaisFilterRunner:
             )
 
             self._cleanup_success()
+        except KeyboardInterrupt:
+            logging.info('Interrupt received. Finishing current cleanup...')
+            self._cleanup_failure()
+            exit(0)
         except Exception as e:
             logging.exception(f'Erro ao processar {inner_file}: {e}')
             self._cleanup_failure()
@@ -110,7 +110,13 @@ class RaisFilterRunner:
     def _remove_extracted_file(self):
         if self.current_extracted_file and self.current_extracted_file.exists():
             logging.info(f'Cleaning up extracted file: {self.current_extracted_file}')
-            self.current_extracted_file.unlink()
+            for attempt in range(5):
+                try:
+                    self.current_extracted_file.unlink()
+                    break
+                except PermissionError:
+                    logging.warning(f'PermissionError when trying to delete {self.current_extracted_file}. Retrying in 5 seconds... (attempt {attempt + 1}/5)')
+                    time.sleep(5)
         self.current_extracted_file = None
 
     def _prepare_chunks_dir(self, year: str, state: str) -> Path:
