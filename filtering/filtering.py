@@ -18,7 +18,7 @@ class RaisFilterRunner:
     SKIPPED_ARCHIVES = {'RJ2008ID.7z'}
     N_STATES_BRAZIL = 27
 
-    def __init__(self, raw_dir: Path, filtered_dir: Path, reader: DatasetReader, chunk_size: int = 500_000):
+    def __init__(self, raw_dir: Path, filtered_dir: Path, reader: DatasetReader, chunk_size: int = 100_000):
         self.raw_dir = Path(raw_dir)
         self.filtered_dir = Path(filtered_dir)
         self.reader = reader
@@ -121,7 +121,8 @@ class RaisFilterRunner:
                             output_dir=str(estado_output_dir),
                             chunk_size=self.chunk_size,
                             year=year,
-                            skiprows=lambda x: skip[x]
+                            #skiprows=lambda x: skip[x]
+                            skiprows=np.where(skip)[0].tolist()
                         )
                     except Exception as e:
                         logging.exception(f'Erro ao processar {estado} ({year}): {e}')
