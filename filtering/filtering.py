@@ -1,7 +1,6 @@
 import logging
 import os
 import re
-import shutil
 from pathlib import Path
 from typing import Optional
 import time
@@ -159,14 +158,7 @@ class RaisFilterRunner:
         self.current_chunks_dir = None
 
     def _cleanup_failure(self):
-        self._remove_chunk_dir()
         self._remove_extracted_file()
-
-    def _remove_chunk_dir(self):
-        if self.current_chunks_dir and self.current_chunks_dir.exists():
-            logging.info(f'Cleaning up chunks directory: {self.current_chunks_dir}')
-            shutil.rmtree(self.current_chunks_dir)
-        self.current_chunks_dir = None
 
     def _remove_extracted_file(self):
         if self.current_extracted_file and self.current_extracted_file.exists():
